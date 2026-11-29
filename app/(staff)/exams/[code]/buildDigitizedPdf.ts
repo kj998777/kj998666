@@ -21,6 +21,7 @@
 // 매직 코멘트가 필요) 더 안전한 예전 방식(UMD `<script>` 전역 변수)을 그대로 쓴다.
 
 import { PDFDocument } from "pdf-lib";
+import { pagedPdfDoc } from "@/lib/pdf/clientPdf";
 import { normalizeTex } from "@/lib/math/normalizeTex";
 import { needsSvgMath, svgifyKatex } from "@/lib/math/svgMath";
 import { canvasGray, refineFigureBox, type Box } from "@/lib/digitize/figureRefine";
@@ -649,18 +650,8 @@ export async function buildDigitizedPdf(code: string, examName: string, onProgre
   if (!g.pages || !g.pages.length) throw new Error("아직 디지털화된 쪽이 없습니다.");
 
   tick("시험지 원본을 불러오는 중…");
-  const pdfRes = await fetch(`/exams/${encodeURIComponent(code)}/original-pdf?scan=1`, { credentials: "same-origin" });
-  if (!pdfRes.ok) {
-    let msg = "시험지 원본 PDF를 불러오지 못했습니다.";
-    try {
-      const j = await pdfRes.json();
-      if (j && j.msg) msg = j.msg;
-    } catch {
-      // ignore
-    }
-    throw new Error(msg);
-  }
-  const srcBuf = await pdfRes.arrayBuffer();
+  // 2026-11-29: 스캔본 전체(수십 MB)를 받지 않고 쓰는 쪽만 받는다(lib/pdf/clientPdf.ts — Supabase 전송량 줄이기)
+  const scanUrl = `/exams/${encodeURIComponent(code)}/original-pdf?scan=1`;
 
   tick("PDF·수식 도구를 불러오는 중…");
   const [katex, pdfjsLib] = await Promise.all([loadKatex(), loadPdfJs(), loadHtml2Pdf()]);
@@ -684,7 +675,8 @@ export async function buildDigitizedPdf(code: string, examName: string, onProgre
     for (const it of p.data.items || []) items.push({ it, pg: p.page_no });
   }
 
-  const srcDoc = await pdfjsLib.getDocument({ data: new Uint8Array(srcBuf) }).promise;
+  const srcDoc = pagedPdfDoc(pdfjsLib, scanUrl);
+  await srcDoc.getPage(pagesWithQuestions[0].page_no); // 스캔본이 없으면 여기서 서버 안내 문구로 멈춘다
   const pageCache = new Map<number, HTMLCanvasElement>();
   async function pageCv(n: number): Promise<HTMLCanvasElement> {
     const cached = pageCache.get(n);
@@ -777,9 +769,7 @@ export async function buildExamStylePdf(
       docs.set(
         url,
         (async () => {
-          const r = await fetch(url, { credentials: "same-origin", cache: "no-store" });
-          if (!r.ok) throw new Error("시험지 원본 PDF를 불러오지 못했습니다.");
-          return pdfjsLib.getDocument({ data: new Uint8Array(await r.arrayBuffer()) }).promise;
+          return pagedPdfDoc(pdfjsLib, url); // 2026-11-29: 쪽 하나씩, 캐시를 거쳐
         })()
       );
     }
