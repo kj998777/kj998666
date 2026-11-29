@@ -28,7 +28,7 @@ export function scanBackupPathOf(examId: string): string {
 const SCAN_RE = /^scan(-\d+)?\.pdf$/;
 
 /** 보관 중인 스캔본 파일들(가장 최근 것이 앞). */
-async function listScanPaths(client: Client, examId: string): Promise<string[]> {
+export async function listScanPaths(client: Client, examId: string): Promise<string[]> {
   const { data } = await client.storage.from(BUCKET).list(examId, { limit: 1000 });
   return ((data as any[]) ?? [])
     .map((o) => String(o?.name ?? ""))
