@@ -24,13 +24,14 @@ export async function pdfPageOf(src: Uint8Array | Buffer, n: number): Promise<{ 
   return { bytes: await out.save(), total };
 }
 
-/** ?page=N 응답 — 쪽 하나와 전체 쪽 수(X-Page-Count). 같은 쪽을 다시 열면 브라우저가 5분 동안 재사용한다. */
-export function pageResponse(r: { bytes: Uint8Array; total: number }): Response {
+/** ?page=N 응답 — 쪽 하나와 전체 쪽 수(X-Page-Count). 같은 쪽을 다시 열면 브라우저가 5분 동안 재사용한다(headers로 바꿀 수 있음). */
+export function pageResponse(r: { bytes: Uint8Array; total: number }, headers?: Record<string, string>): Response {
   return new Response(r.bytes as any, {
     headers: {
       "Content-Type": "application/pdf",
       "X-Page-Count": String(r.total),
       "Cache-Control": "private, max-age=300",
+      ...(headers ?? {}),
     },
   });
 }

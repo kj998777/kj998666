@@ -61,20 +61,13 @@ export default function ItemTextFixPanel({ code, onSaved }: { code: string; onSa
       setSel(byScore.length ? byScore[0].i : firstUnsure >= 0 ? firstUnsure : list.length ? 0 : -1);
       // 스캔본(없어도 직접 고치기는 됨)
       try {
-        const pRes = await fetch(`/exams/${encodeURIComponent(code)}/original-pdf?scan=1`, { credentials: "same-origin", cache: "no-store" });
-        if (!pRes.ok) {
-          let m = "스캔본 PDF를 불러오지 못했습니다.";
-          try {
-            const j = await pRes.json();
-            if (j?.msg) m = j.msg;
-          } catch {
-            /* 무시 */
-          }
-          throw new Error(m);
-        }
         const { loadPdfJs } = await import("./buildDigitizedPdf");
         const pdfjs = await loadPdfJs();
-        docRef.current = await pdfjs.getDocument({ data: new Uint8Array(await pRes.arrayBuffer()) }).promise;
+        // 2026-11-29: 스캔본 전체 대신 보는 쪽만 받는다(lib/pdf/clientPdf.ts — Supabase 전송량 줄이기)
+        const { pagedPdfDoc } = await import("@/lib/pdf/clientPdf");
+        const scanDoc = pagedPdfDoc(pdfjs, `/exams/${encodeURIComponent(code)}/original-pdf?scan=1`);
+        await scanDoc.getPage(list[0]?.pageNo ?? 1); // 스캔본이 없으면 여기서 서버 안내 문구로 멈춘다
+        docRef.current = scanDoc;
       } catch (e: any) {
         setScanErr((e?.message || String(e)) + " — 직접 고치기만 할 수 있어요(AI로 다시 읽기는 스캔본이 있어야 합니다).");
       }

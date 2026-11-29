@@ -8,6 +8,7 @@ import { hasScanPdf } from "@/lib/ai/pdf";
 import { buildHealthChecks, STALE_SECOND_DAYS, worstLevel, type HealthCheck } from "@/lib/ops/health";
 import { dailyFlow } from "@/lib/ops/flow";
 import FlowChart from "./FlowChart";
+import ShrinkScans from "./ShrinkScans";
 
 // 운영 현황(2026-09-28 원장님 요청 8·9·10) — 과외선생님 검토·포인트·기출 구매 흐름을 한눈에 보고,
 // 신뢰도(사후 검증 불일치) 관리와 정기 백업 확인까지 한 화면에서 한다. 관리자 전용, 집계는 서비스롤로 읽어
@@ -551,6 +552,16 @@ export default async function OpsPage({ searchParams }: { searchParams?: { p?: s
           제출만 고칩니다(찍음 표시는 그대로). 먼저 무엇이 바뀌는지 보고 실행할 수 있고, 여러 번 눌러도 안전합니다.
         </p>
         <RegradeAllButton />
+      </div>
+
+      <div className="card space-y-2">
+        <h2 className="font-medium">큰 스캔본 줄이기</h2>
+        <p className="text-xs text-slate-500">
+          사진으로 찍은 스캔본은 시험지 하나가 10~40MB라 열 때마다 Supabase 전송량을 많이 씁니다(11월 26일 하루 13.5GB로 무료 한도를 넘어 서비스가
+          멈췄음). 이 버튼은 8MB가 넘는 스캔본을 이 브라우저에서 쪽마다 200dpi 그림으로 다시 저장해 보통 5분의 1 이하로 줄입니다. 쪽 수와 쪽 크기는 그대로라
+          문항 위치·디지털화 그림 자리는 바뀌지 않고, 예전 파일은 지우지 않고 남겨 둡니다. 여러 번 눌러도 안전합니다.
+        </p>
+        <ShrinkScans />
       </div>
 
       <div className="card space-y-2">
