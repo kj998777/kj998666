@@ -1,6 +1,6 @@
 import "server-only";
 import { PDFDocument } from "pdf-lib";
-import { getExamPdfBuffer, getExamPdfMeta } from "@/lib/ai/pdf";
+import { getExamPdfMeta, listScanPaths } from "@/lib/ai/pdf";
 import { hash32 } from "@/lib/similar/recommend";
 
 // 2026-10-05 Supabase 사용량: 무료 한도(Cached Egress 5GB)를 넘었다(10/1~10/2에 하루 2~4GB). 과외 검토·맞춤 시험지·
@@ -13,9 +13,27 @@ import { hash32 } from "@/lib/similar/recommend";
 
 const BUCKET = "exam-pdfs";
 
-function versionDir(examId: string, meta: any): string {
-  const v = hash32(String(meta?.storage_path ?? "") + "|" + String(meta?.uploaded_at ?? "")).toString(36);
-  return `_pages/${examId}/${v}`;
+// 2026-11-29 Cached Egress 한도 초과(11/26 하루 13.5GB — 재구성·디지털화 작업 중 원본·스캔본 전체를 계속 다시 받음)로
+// 서비스가 막힌 뒤: 스캔본(?scan=1)도 쪽마다 잘라 두고, 버전 표(tag)를 ETag로 써서 브라우저가 같은 파일을 다시 받지 않게 한다.
+
+/** 지금 원본(scan=false) 또는 디지털화용 스캔본(scan=true)의 저장 경로와 버전 표. 없으면 null. */
+export async function pdfSource(admin: any, examId: string, scan = false): Promise<{ path: string; tag: string } | null> {
+  const meta = await getExamPdfMeta(admin, examId).catch(() => null);
+  if (!meta?.storage_path) return null;
+  let path: string = meta.storage_path;
+  if (scan && meta.replaced_with_digitized) path = (await listScanPaths(admin, examId))[0] ?? "";
+  if (!path) return null;
+  // 지금 원본은 예전과 같은 식(storage_path|uploaded_at) — 이미 잘라 둔 _pages/ 폴더를 그대로 쓴다.
+  // 따로 보관한 스캔본은 파일 이름에 시각이 들어 있어 경로만으로 버전이 갈린다.
+  const tag = hash32(path + "|" + (path === meta.storage_path ? String(meta.uploaded_at ?? "") : "")).toString(36);
+  return { path, tag };
+}
+
+/** 원본 바이트(한 번 받기) */
+export async function downloadPdf(admin: any, path: string): Promise<Buffer> {
+  const { data, error } = await admin.storage.from(BUCKET).download(path);
+  if (error || !data) throw new Error("저장된 시험지 PDF를 불러오지 못했습니다: " + (error?.message || "?"));
+  return Buffer.from(await data.arrayBuffer());
 }
 
 async function splitAll(src: Uint8Array | Buffer): Promise<Uint8Array[]> {
@@ -30,13 +48,13 @@ async function splitAll(src: Uint8Array | Buffer): Promise<Uint8Array[]> {
   return out;
 }
 
-/** 시험지 n쪽(1부터)만 담은 PDF와 전체 쪽 수. 없는 쪽이면 null. 시험지가 없으면 예외. */
-export async function examPage(admin: any, examId: string, n: number): Promise<{ bytes: Uint8Array; total: number } | null> {
+/** 시험지 n쪽(1부터)만 담은 PDF와 전체 쪽 수. 없는 쪽이면 null. 시험지가 없으면 예외. scan=true면 디지털화용 스캔본 기준. */
+export async function examPage(admin: any, examId: string, n: number, scan = false): Promise<{ bytes: Uint8Array; total: number } | null> {
   const want = Math.floor(Number(n));
   if (!Number.isFinite(want) || want < 1) return null;
-  const meta = await getExamPdfMeta(admin, examId).catch(() => null);
-  if (!meta) throw new Error("시험지 PDF가 저장되어 있지 않습니다.");
-  const dir = versionDir(examId, meta);
+  const src = await pdfSource(admin, examId, scan);
+  if (!src) throw new Error(scan ? "스캔본 PDF가 없습니다." : "시험지 PDF가 저장되어 있지 않습니다.");
+  const dir = `_pages/${examId}/${src.tag}`;
 
   // 1) 잘라 둔 쪽이 있으면 그것만
   try {
@@ -54,8 +72,7 @@ export async function examPage(admin: any, examId: string, n: number): Promise<{
   }
 
   // 2) 처음이면 전체를 한 번 받아 모든 쪽을 잘라 저장
-  const src = await getExamPdfBuffer(admin, examId);
-  const pages = await splitAll(src);
+  const pages = await splitAll(await downloadPdf(admin, src.path));
   const total = pages.length;
   await Promise.all(
     pages.map((bytes, i) =>
