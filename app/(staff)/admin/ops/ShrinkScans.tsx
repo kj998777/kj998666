@@ -79,11 +79,12 @@ export default function ShrinkScans() {
         const res = await fetch(url, { credentials: "same-origin" });
         if (!res.ok) throw new Error(`원본을 받지 못했습니다 (${res.status}).`);
         const src = new Uint8Array(await res.arrayBuffer());
+        const srcSize = src.byteLength; // pdf.js가 넘겨받은 버퍼를 비우므로 크기는 먼저 적어 두고, 아래에는 복사본을 넘긴다
         const { loadPdfJs } = await import("@/app/(staff)/exams/[code]/buildDigitizedPdf");
         const before = (await (await loadPdfJs()).getDocument({ data: src.slice() }).promise).numPages;
-        const out = await shrinkPdf(src, (k, n) => patch(i, { status: `줄이는 중… ${k}/${n}쪽` }));
+        const out = await shrinkPdf(src.slice(), (k, n) => patch(i, { status: `줄이는 중… ${k}/${n}쪽` }));
         if (out.pages !== before) throw new Error("쪽 수가 달라져서 멈췄습니다.");
-        if (out.bytes.byteLength > src.byteLength * 0.8) {
+        if (out.bytes.byteLength > srcSize * 0.8) {
           patch(i, { status: `이미 충분히 작음(${mb(out.bytes.byteLength)}) — 그대로 둠` });
           continue;
         }
