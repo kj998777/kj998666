@@ -29,6 +29,8 @@ export type WsOptions = {
   cover?: "placement" | "worksheet";
 };
 
+import { pagedPdfDoc, wholePdfDoc } from "@/lib/pdf/clientPdf";
+
 const A4W = 595.28;
 const A4H = 841.89;
 
@@ -598,9 +600,8 @@ export async function buildWorksheetPdf(
       docs.set(
         url,
         (async () => {
-          const r = await fetch(url, { credentials: "same-origin", cache: "no-store" });
-          if (!r.ok) throw new Error("원본 PDF를 불러오지 못했습니다.");
-          return lib.getDocument({ data: new Uint8Array(await r.arrayBuffer()) }).promise;
+          // 2026-11-29: 기본 원본 주소는 필요한 쪽만(?page=N), 과외·입학테스트 주소(이미 쪽 하나)는 그대로 — 둘 다 캐시를 거친다
+          return opts.pdfUrlOf ? wholePdfDoc(lib, url) : pagedPdfDoc(lib, url);
         })()
       );
     }
@@ -798,9 +799,8 @@ export async function buildExamPdf(
       docs.set(
         url,
         (async () => {
-          const r = await fetch(url, { credentials: "same-origin", cache: "no-store" });
-          if (!r.ok) throw new Error("원본 PDF를 불러오지 못했습니다.");
-          return lib.getDocument({ data: new Uint8Array(await r.arrayBuffer()) }).promise;
+          // 2026-11-29: 기본 원본 주소는 필요한 쪽만(?page=N), 과외·입학테스트 주소(이미 쪽 하나)는 그대로 — 둘 다 캐시를 거친다
+          return opts.pdfUrlOf ? wholePdfDoc(lib, url) : pagedPdfDoc(lib, url);
         })()
       );
     }

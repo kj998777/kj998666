@@ -28,21 +28,8 @@ export default function FigureFixPanel({ code, onSaved }: { code: string; onSave
     setLoading(true);
     setErr("");
     try {
-      const [dRes, pRes] = await Promise.all([
-        fetch(`/exams/${encodeURIComponent(code)}/digitized`, { credentials: "same-origin", cache: "no-store" }),
-        fetch(`/exams/${encodeURIComponent(code)}/original-pdf?scan=1`, { credentials: "same-origin", cache: "no-store" }),
-      ]);
+      const dRes = await fetch(`/exams/${encodeURIComponent(code)}/digitized`, { credentials: "same-origin", cache: "no-store" });
       if (!dRes.ok) throw new Error("디지털화 결과를 불러오지 못했습니다.");
-      if (!pRes.ok) {
-        let m = "원본(스캔본) PDF를 불러오지 못했습니다.";
-        try {
-          const j = await pRes.json();
-          if (j?.msg) m = j.msg;
-        } catch {
-          /* 무시 */
-        }
-        throw new Error(m);
-      }
       const d = await dRes.json();
       const list: Entry[] = [];
       for (const p of d.pages || []) {
@@ -53,7 +40,11 @@ export default function FigureFixPanel({ code, onSaved }: { code: string; onSave
       setEntries(list);
       const { loadPdfJs } = await import("./buildDigitizedPdf"); // 무거운 조판 코드는 열 때만 불러옴
       const pdfjs = await loadPdfJs();
-      docRef.current = await pdfjs.getDocument({ data: new Uint8Array(await pRes.arrayBuffer()) }).promise;
+      // 2026-11-29: 스캔본 전체 대신 보는 쪽만 받는다(lib/pdf/clientPdf.ts — Supabase 전송량 줄이기)
+      const { pagedPdfDoc } = await import("@/lib/pdf/clientPdf");
+      const scanDoc = pagedPdfDoc(pdfjs, `/exams/${encodeURIComponent(code)}/original-pdf?scan=1`);
+      await scanDoc.getPage(list[0]?.pageNo ?? 1); // 스캔본이 없으면 여기서 서버 안내 문구로 멈춘다
+      docRef.current = scanDoc;
       const firstFig = list.findIndex((e) => e.figures.length);
       setSel(firstFig >= 0 ? firstFig : list.length ? 0 : -1);
     } catch (e: any) {
